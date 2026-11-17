@@ -80,7 +80,6 @@ import {
   objectState,
   partRanges,
   readManifest,
-  storageKey,
 } from "./manifest.ts";
 
 const JOBS = 64;
@@ -190,7 +189,7 @@ async function write(object: ManifestObject, state: ObjectState): Promise<Object
   if (object.crc64nvme !== undefined) {
     await uploadMultipart(object, sourceFile(object));
   } else if (state === "differs") {
-    await copyObject(object, copySource(bucket, storageKey(object)));
+    await copyObject(object, copySource(bucket, object.key));
   } else if (object.source.kind === "data") {
     await copyObject(object, copySource(requireEnv("AWS_S3_SOURCE_BUCKET"), object.source.path));
     const copied = await check(object);
@@ -207,7 +206,7 @@ async function write(object: ManifestObject, state: ObjectState): Promise<Object
 
 /** Compare the stored object with the manifest, with one HEAD request (objectState of scripts/manifest.ts). */
 async function check(object: ManifestObject): Promise<ObjectState> {
-  return objectState(object, await head(storageKey(object)));
+  return objectState(object, await head(object.key));
 }
 
 /** Return the size, checksums, and headers of a stored object, or `undefined` when it is missing. */
@@ -236,7 +235,7 @@ async function putObject(object: ManifestObject, body: Uint8Array | Readable): P
 
 /** Upload a file as a multipart upload with the manifest's full-object CRC64NVME, which S3 checks before it stores the object. */
 async function uploadMultipart(object: ManifestObject, file: string): Promise<void> {
-  const key = storageKey(object);
+  const key = object.key;
   const created = await s3.send(
     new CreateMultipartUploadCommand({ ...objectFields(object), ChecksumAlgorithm: ChecksumAlgorithm.CRC64NVME, ChecksumType: "FULL_OBJECT" }),
   );
@@ -301,7 +300,7 @@ function indexObject(bytes: Uint8Array): ManifestObject {
 function objectFields(object: ManifestObject): { Bucket: string; Key: string; ContentType: string; CacheControl: string; ContentDisposition?: string } {
   return {
     Bucket: bucket,
-    Key: storageKey(object),
+    Key: object.key,
     ContentType: object.contentType,
     CacheControl: object.cacheControl,
     ...(object.contentDisposition === undefined ? {} : { ContentDisposition: object.contentDisposition }),

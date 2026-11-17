@@ -243,6 +243,7 @@ export interface Manifest {
 
 /** Object of the public data bucket. */
 export interface ManifestObject {
+  /** Key in the bucket: the URL path without its leading slash, such as `api/data/tree/p1/V3`. */
   key: string;
   source: Source;
   sha256: string;
@@ -252,16 +253,6 @@ export interface ManifestObject {
   contentDisposition?: string;
   /** Full-object CRC64NVME, hex, of an object over 5 GiB, which a multipart upload stores. */
   crc64nvme?: string;
-}
-
-/**
- * Key of an object in the bucket: its file path. A file of web-data/ keeps its
- * path there, so an API response `api/<path>` is stored as `api/<path>.json`,
- * the name it has on disk; the data host function adds `.json` to `/api/` URLs.
- * The other objects are stored under their public key.
- */
-export function storageKey(object: Pick<ManifestObject, "key" | "source">): string {
-  return object.source.kind === "web-data" ? object.source.path : object.key;
 }
 
 /** Source of an object: a file of web-data/, of the data directory, or of tmp/archives/. */
