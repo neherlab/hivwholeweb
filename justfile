@@ -11,7 +11,7 @@ dev := if env("DEV_CONTAINER", "") == "1" { "" } else { "dev/dev" }
 # names; these maps take them from the prefixed names of .env.example and of the
 # organization secrets.
 preview_env := 'AWS_ACCESS_KEY_ID="${PREVIEWS_NEHERLAB_CLICK_AWS_ACCESS_KEY_ID:-${AWS_ACCESS_KEY_ID:-}}" AWS_SECRET_ACCESS_KEY="${PREVIEWS_NEHERLAB_CLICK_AWS_SECRET_ACCESS_KEY:-${AWS_SECRET_ACCESS_KEY:-}}" AWS_DEFAULT_REGION="${PREVIEWS_NEHERLAB_CLICK_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${PREVIEWS_NEHERLAB_CLICK_AWS_S3_BUCKET:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${PREVIEWS_NEHERLAB_CLICK_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}"'
-site_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_SITE_AWS_S3_BUCKET:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}" AWS_CLOUDFRONT_KVS_ARN="${HIVWHOLEWEB_SITE_AWS_KVS_ARN:?}"'
+site_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_SITE_AWS_S3_BUCKET:?}" AWS_S3_FOLDER="${HIVWHOLEWEB_SITE_AWS_S3_FOLDER:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}"'
 data_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_DATA_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_DATA_AWS_S3_BUCKET:?}" AWS_S3_SOURCE_BUCKET="${HIVWHOLEWEB_DATA_AWS_S3_SOURCE_BUCKET:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_DATA_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}" AWS_CLOUDFRONT_KVS_ARN="${HIVWHOLEWEB_DATA_AWS_KVS_ARN:?}"'
 
 git_common_dir := `git rev-parse --path-format=absolute --git-common-dir`
@@ -65,7 +65,7 @@ lint: deps
 build-dist *args:
     {{dev}} bun scripts/build-dist.ts {{args}}
 
-# Upload dist/ to the production page host and sync its key store (container); see scripts/publish-site.ts
+# Upload dist/ to the production page host (container); see scripts/publish-site.ts
 publish-site: deps
     {{site_env}} {{dev}} bun scripts/publish-site.ts
 
