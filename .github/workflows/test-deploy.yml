@@ -1,0 +1,55 @@
+# Test deploy of the site to the new AWS setup, served at https://new-hiv.neherlab.org.
+# Runs only on this branch; web.yml still deploys https://hiv.neherlab.org.
+name: "Test deploy"
+
+on:
+  push:
+    branches:
+      - "feat/new-aws-account"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "test-deploy"
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: "bash -euo pipefail {0}"
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  deploy:
+    name: "Build and deploy the test site"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 30
+    permissions:
+      contents: "read"
+      id-token: "write"
+    steps:
+      - name: "Check out"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Build"
+        env:
+          HIVWHOLEWEB_DATA_URL: "https://new-data.hiv.neherlab.org"
+        run: dev/dev just build-dist --preview
+
+      - name: "Get AWS credentials"
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: "${{ secrets.HIVWHOLEWEB_SITE_AWS_ROLE_ARN }}"
+          aws-region: "${{ secrets.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
+
+      - name: "Deploy"
+        env:
+          HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION: "${{ secrets.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
+          HIVWHOLEWEB_SITE_AWS_S3_BUCKET: "${{ secrets.HIVWHOLEWEB_SITE_AWS_S3_BUCKET }}"
+          HIVWHOLEWEB_SITE_AWS_S3_FOLDER: "hiv.neherlab.org/"
+          HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID: "${{ secrets.HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID }}"
+        run: dev/dev just publish-site
