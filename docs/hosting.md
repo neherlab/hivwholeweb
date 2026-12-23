@@ -8,9 +8,9 @@ flowchart LR
   classDef bucket fill:#6b7b5e,stroke:#4b5a40,color:#fff
   classDef private fill:#7a6a8a,stroke:#5a4a6a,color:#fff
   B["<b>Browser</b>"]
-  P["<b>hiv.neherlab.org</b><br/><small>CloudFront: page key store, security headers</small>"]:::host
+  P["<b>hiv.neherlab.org</b><br/><small>CloudFront: routing, security headers</small>"]:::host
   D["<b>data.hiv.neherlab.org</b><br/><small>CloudFront: data key store, CORS, noindex</small>"]:::host
-  PB["<b>hivwholeweb-site</b><br/><small>dist/ of just build-dist</small>"]:::bucket
+  PB["<b>Site bucket</b><br/><small>folder hiv.neherlab.org/: dist/ of just build-dist</small>"]:::bucket
   DB["<b>hivwholeweb-data-public</b><br/><small>objects of data-manifest.json</small>"]:::bucket
   SB["<b>hivwholeweb-data</b><br/><small>private, read only</small>"]:::private
   B --> P --> PB
@@ -18,7 +18,7 @@ flowchart LR
   SB -- "just data-deploy, copy inside S3" --> DB
 ```
 
-The lab's infrastructure project creates and configures the buckets, the distributions, the certificates, the DNS records, the CI role, and the redirect of the old host name, and it defines the CloudFront Functions and the response headers. This repository holds no infrastructure code: it uploads to S3, fills the key stores, and clears the CloudFront caches.
+The lab's infrastructure project creates and configures the buckets, the distributions, the certificates, the DNS records, the CI role, and the redirect of the old host name, and it defines the CloudFront Functions and the response headers. This repository holds no infrastructure code: it uploads to S3, fills the data key store, and clears the CloudFront caches.
 
 ## Uploads
 
@@ -35,23 +35,23 @@ So S3 serves few reads: one per CloudFront region after a deploy, plus a read wh
 
 ## Key stores
 
-Each host has a CloudFront key store with the URL path of every object that it serves. A CloudFront Function of the host passes a request whose path is a key and answers every other path with 404 at the edge, so a flood of random paths never reaches S3. Each deploy uploads the objects that nothing refers to yet, adds the new paths to the store, waits 60 seconds until every edge has them, uploads what refers to them (the pages, or `index.json`), clears the cache, deletes the paths that it no longer serves, and checks the store against the expected paths. The wait exists because a store change reaches the edges only after seconds to tens of seconds, for which AWS publishes no figure, and an edge rejects a path it does not have yet with 404; without the wait, a page fresh from the cache could name scripts that its edge still rejects. The page store keeps the paths of earlier `static-<hash>/` folders. A store holds at most 5 MB, and one update changes at most 50 keys, so the deploy writes in batches, one after another, each with the ETag of the previous one. A read of the store returns at most 50 keys per request, one page after another, at about 0.4 seconds per page, so reading the data store takes about 20 seconds.
+The data host has a CloudFront key store with the URL path of every object that it serves. A CloudFront Function of the host passes a request whose path is a key and answers every other path with 404 at the edge, so a flood of random paths never reaches S3. The data deploy uploads the objects that nothing refers to yet, adds the new paths to the store, waits 60 seconds until every edge has them, writes `index.json`, which refers to them, clears the cache, deletes the paths that it no longer serves, and checks the store against the expected paths. The wait exists because a store change reaches the edges only after seconds to tens of seconds, for which AWS publishes no figure, and an edge rejects a path it does not have yet with 404; without the wait, an index fresh from the cache could name objects that its edge still rejects. A store holds at most 5 MB, and one update changes at most 50 keys, so the data deploy writes in batches, one after another, each with the ETag of the previous one. A read of the store returns at most 50 keys per request, one page after another, at about 0.4 seconds per page, so reading the data store takes about 20 seconds.
 
 The key store API signs with SigV4A (the JavaScript signer of `@aws-sdk/signature-v4a`), which accepts only version 2 session tokens, which regional STS endpoints issue. `aws-vault` and `aws-actions/configure-aws-credentials` use the regional endpoint of their region by default; do not set `sts_regional_endpoints = legacy` for the deploy profile.
 
 ## Page host
 
-`https://hiv.neherlab.org` serves the bucket `hivwholeweb-site` (`eu-central-1`). `just publish-site` (`scripts/publish-site.ts`) uploads `dist/` ([Build](development.md#build)) to the bucket root, static files before pages, each file under its path in `dist/`. The page store holds the URL paths of the build: `/` and `/<dir>/` for the pages `index.html` and `<dir>/index.html`, and `/<path>` for every other file except `404.html`. The host needs:
+`https://hiv.neherlab.org` serves one folder of a site bucket, `hiv.neherlab.org/`. `just publish-site` (`scripts/publish-site.ts`) uploads `dist/` ([Build](development.md#build)) into that folder, static files before pages, each file under its path in `dist/`, then clears the cache of the host and waits for the clear. It deletes nothing, so the static folders of earlier builds stay. The host needs:
 
-- **Edge rules** (CloudFront Function over the page store): a path under `/api/`, `/static/data/`, or `/static/eti/data/` answers 301 to the data host with the same path and query string; a stored path passes, and a path that ends in `/` reads its `index.html`; a path whose form with `/` appended is stored answers 301 to that form; any other path answers 404 with the site's 404 page
-- **404 page**: the object `404.html` for a stored path whose object is missing
+- **Edge rules** (CloudFront Function): a path under `/api/`, `/static/data/`, or `/static/eti/data/` answers 301 to the data host with the same path and query string; a path that ends in `/` reads its `index.html`; a path whose last segment has no dot answers 301 to the same path with `/` appended
+- **404 page**: the object `404.html`, with status 404, for every path that names no object
 - **Cache policy**: follows the objects' `Cache-Control`, without query strings in the cache key
 - **Response headers**: those of `server/security-headers.ts`: a Content Security Policy that allows the page host, `https://plausible.io` for the analytics, and the data host for images and requests; `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options`
 - HTTPS only (TLS 1.2 or newer), HTTP/2 and HTTP/3, compression on
 
 ## Deployment from CI
 
-`.github/workflows/web.yml` builds and uploads the site on every push; it runs no checks and downloads no data, because the checks run locally ([Commands](development.md#commands)). On pushes to `master`, the production job builds with `HIVWHOLEWEB_PLAUSIBLE_DOMAIN`, assumes the AWS role of the repository variable `HIVWHOLEWEB_SITE_AWS_ROLE_ARN` through GitHub OIDC, and runs `just publish-site`. It fails before the build when `HIVWHOLEWEB_DATA_URL`, `HIVWHOLEWEB_PLAUSIBLE_DOMAIN`, or a `HIVWHOLEWEB_SITE_AWS_*` variable is empty. CI deploys every push to `master` at once, so when a change links new data, run the data deploy before the change reaches `master`.
+`.github/workflows/web.yml` builds and uploads the site on every push; it runs no checks and downloads no data, because the checks run locally ([Commands](development.md#commands)). On pushes to `master`, the production job builds with the repository variables `HIVWHOLEWEB_DATA_URL` and `HIVWHOLEWEB_PLAUSIBLE_DOMAIN`, and fails before the build when one of them is empty. It uploads only when its commit is still the head of `master`, so a rerun of an older run never replaces a newer build. It then assumes the deploy role of the repository secret `HIVWHOLEWEB_SITE_AWS_ROLE_ARN` through GitHub OIDC and runs `just publish-site` with the secrets `HIVWHOLEWEB_SITE_AWS_S3_BUCKET`, `HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID`, and `HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION`. CI deploys every push to `master` at once, so when a change links new data, run the data deploy before the change reaches `master`.
 
 Every other ref gets preview sites (`.github/scripts/publish-previews`): `neherlab--hivwholeweb--commit-<sha>`, `--branch-<branch>`, and `--pr-<number>` with a pull request comment, each at `https://<site>.previews.neherlab.click`. `just publish-preview` uploads the build once, to the first site, and copies its objects inside the bucket to the other sites, static files before pages, then clears the cache of the preview distribution. Preview builds disallow all crawling and have no analytics. The shared preview distribution belongs to another AWS account and sends its own Content Security Policy, `img-src 'self' blob: data: *.githubusercontent.com`, which blocks the example tree images from the data host on previews; production is not affected.
 
