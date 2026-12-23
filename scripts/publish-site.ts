@@ -1,9 +1,9 @@
-// Upload dist/ into the folder of the page host, static files before pages, then clear the cache of the host.
+// Upload dist/ into the folder of the page host, static files before pages, then clear the cache of the host and wait for the clear.
 // Objects of earlier deploys stay, so a page that a browser or CloudFront still holds keeps working.
 
 import { join, resolve } from "node:path";
 
-import { cloudFrontClient, invalidateAll, requireEnv, s3Client } from "./aws.ts";
+import { cloudFrontClient, invalidate, requireEnv, s3Client } from "./aws.ts";
 import { JOBS, buildFiles, uploadBuild, uploadSteps } from "./site-upload.ts";
 
 const args = Bun.argv.slice(2);
@@ -35,6 +35,6 @@ await uploadBuild({ client: s3, dist: DIST, files: staticFiles, bucket, prefix: 
 console.error(`uploading ${pages.length} pages to s3://${bucket}/${folder}`);
 await uploadBuild({ client: s3, dist: DIST, files: pages, bucket, prefix: folder, key: (file) => file });
 
-await invalidateAll(cloudFrontClient(), distribution);
+await invalidate(cloudFrontClient(), distribution, ["/*"]);
 
 console.error(`published ${files.length} files`);

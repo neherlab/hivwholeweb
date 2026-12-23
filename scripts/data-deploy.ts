@@ -30,7 +30,8 @@
 // connections, so a deploy or check of a few thousand objects takes seconds.
 //
 // When all objects match, deploy adds the new keys to the data store, writes
-// index.json, clears the cache of the data distribution after any write, then
+// index.json, clears index.json, robots.txt, and every object that it replaced
+// from the cache of the data distribution and waits for the clear, then
 // deletes the keys that the manifest no longer names and checks the store.
 // verify checks index.json and the store too.
 //
@@ -65,11 +66,10 @@ import {
 } from "@aws-sdk/client-s3";
 import { Crc64Nvme } from "@aws-sdk/crc64-nvme";
 
-import { cloudFrontClient, copySource, invalidateAll, isNotFound, keyStoreClient, requireEnv, s3Client } from "./aws.ts";
+import { cloudFrontClient, copySource, invalidate, isNotFound, keyStoreClient, requireEnv, s3Client } from "./aws.ts";
 import { mapLimited } from "./concurrency.ts";
 import { deleteStoreKeys, planStoreSync, putStoreKeys, readStoreKeys, storeDifferences, waitForPropagation } from "./key-store.ts";
 import {
-  INDEX_CACHE,
   INDEX_KEY,
   type ManifestObject,
   type ObjectState,
@@ -80,6 +80,7 @@ import {
   objectState,
   partRanges,
   readManifest,
+  REVALIDATE,
   storageKey,
 } from "./manifest.ts";
 
@@ -171,9 +172,14 @@ if (indexWritten) {
   }
 }
 
-if (results.length > 0 || indexWritten) {
-  await invalidateAll(cloudFrontClient(), requireEnv("AWS_CLOUDFRONT_DISTRIBUTION_ID"));
-}
+// The keys whose bytes may change on every run, so a rerun after a failed clear clears them again, and every object that the run replaced.
+const cleared = new Set([...MUTABLE_KEYS, ...pending.filter(({ state }) => state !== "missing").map(({ object }) => object.key)]);
+
+await invalidate(
+  cloudFrontClient(),
+  requireEnv("AWS_CLOUDFRONT_DISTRIBUTION_ID"),
+  [...cleared].map((key) => `/${key}`),
+);
 
 console.error(`deleting ${plan.deletes.length} keys from the data store`);
 await deleteStoreKeys(keyStore, store, plan.deletes);
@@ -293,7 +299,7 @@ function indexObject(bytes: Uint8Array): ManifestObject {
     sha256: createHash("sha256").update(bytes).digest("hex"),
     size: bytes.length,
     contentType: "application/json",
-    cacheControl: INDEX_CACHE,
+    cacheControl: REVALIDATE,
   };
 }
 

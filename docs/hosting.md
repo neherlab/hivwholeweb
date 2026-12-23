@@ -28,7 +28,8 @@ The upload scripts (`just publish-site`, `just publish-preview`, `just data-depl
 
 - Files under `static-<hash>/` carry `Cache-Control: public, max-age=31536000, immutable`: browsers keep them forever, and a change of a static file gives a new folder name. Old folders stay in the bucket, so a page that a browser or CloudFront still holds keeps working.
 - Every other file of the page host carries `public, max-age=0, must-revalidate, s-maxage=31536000`: CloudFront keeps it until the next deploy clears the cache, and browsers check it on each visit.
-- The data objects are immutable, except `index.json` (`public, max-age=300, s-maxage=31536000`) and `robots.txt` (`public, max-age=3600`). Each deploy that writes an object clears the cache of the data host.
+- The data objects are immutable, except `index.json` and `robots.txt`, which carry the header of the pages. Each data deploy clears `index.json`, `robots.txt`, and every object that it replaced from the cache of the data host.
+- The production and data deploys wait until the clear has reached every edge, so a finished deploy means that visitors get the new files.
 
 So S3 serves few reads: one per CloudFront region after a deploy, plus a read when CloudFront drops a rarely requested file.
 

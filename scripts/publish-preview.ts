@@ -28,7 +28,7 @@
 
 import { join, resolve } from "node:path";
 
-import { cloudFrontClient, invalidateAll, requireEnv, s3Client } from "./aws.ts";
+import { cloudFrontClient, requireEnv, s3Client, startInvalidation } from "./aws.ts";
 import { siteName } from "./preview-sites.ts";
 import { objectKey } from "./site-objects.ts";
 import { JOBS, buildFiles, copyBuild, uploadBuild } from "./site-upload.ts";
@@ -68,6 +68,7 @@ for (const site of others) {
   await copyBuild({ client: s3, files, bucket, from: `${first}/`, to: `${site}/`, key: objectKey });
 }
 
-await invalidateAll(cloudFrontClient(), distribution);
+// The key of the shared preview host may start a clear, but not read its state.
+await startInvalidation(cloudFrontClient(), distribution, ["/*"]);
 
 console.log(sites.map((site) => `https://${site}.${domain}`).join("\n"));
