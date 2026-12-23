@@ -8009,7 +8009,7 @@
    "sha256": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
    "size": 26,
    "contentType": "text/plain; charset=utf-8",
-   "cacheControl": "public, max-age=3600"
+   "cacheControl": "public, max-age=0, must-revalidate, s-maxage=31536000"
   },
   {
    "key": "static/data/alignments/consensi_alignment_p10_F1.fasta",

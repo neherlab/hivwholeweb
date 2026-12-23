@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { contentType } from "../server/content-types.ts";
 import { mapLimited } from "./concurrency.ts";
 import { linkedDataFiles } from "./links.ts";
-import { ATTACHMENT, IMMUTABLE, ROBOTS_CACHE, type ManifestObject, fileDigests } from "./manifest.ts";
+import { ATTACHMENT, IMMUTABLE, REVALIDATE, type ManifestObject, fileDigests } from "./manifest.ts";
 
 const JOBS = 8;
 
@@ -23,7 +23,7 @@ export async function webDataObjects(webData: string): Promise<ManifestObject[]>
     source: { kind: "web-data", path },
     ...(await fileDigests(join(webData, path))),
     contentType: contentType(path),
-    cacheControl: path === "robots.txt" ? ROBOTS_CACHE : IMMUTABLE,
+    cacheControl: path === "robots.txt" ? REVALIDATE : IMMUTABLE,
   }));
 }
 

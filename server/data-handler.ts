@@ -15,12 +15,9 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { IMMUTABLE, REVALIDATE } from "../scripts/manifest.ts";
 import { isStoreKey } from "../scripts/site-objects.ts";
 import { contentType } from "./content-types.ts";
-
-const IMMUTABLE = "public, max-age=31536000, immutable";
-
-const ROBOTS_CACHE = "public, max-age=3600";
 
 const DATA_FILES_PREFIX = "/static/data/";
 
@@ -53,7 +50,7 @@ async function respond(request: Request, dirs: DataDirectories): Promise<Respons
   return new Response(Bun.file(file), {
     headers: {
       "Content-Type": contentType(file),
-      "Cache-Control": path === "/robots.txt" ? ROBOTS_CACHE : IMMUTABLE,
+      "Cache-Control": path === "/robots.txt" ? REVALIDATE : IMMUTABLE,
       ...(path.startsWith(DATA_FILES_PREFIX) ? { "Content-Disposition": "attachment" } : {}),
     },
   });

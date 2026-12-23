@@ -23,11 +23,8 @@ import type { HeadObjectCommandOutput } from "@aws-sdk/client-s3";
 /** Cache-Control of the immutable objects: every object except index.json and robots.txt. */
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 
-/** Cache-Control of the data host's robots.txt. */
-export const ROBOTS_CACHE = "public, max-age=3600";
-
-/** Cache-Control of index.json: browsers check it after 5 minutes; CloudFront keeps it until a deploy clears its cache. */
-export const INDEX_CACHE = "public, max-age=300, s-maxage=31536000";
+/** Cache-Control of index.json and robots.txt: browsers check them on each use; CloudFront keeps them until a data deploy clears them. */
+export const REVALIDATE = "public, max-age=0, must-revalidate, s-maxage=31536000";
 
 /** Key of the published index. */
 export const INDEX_KEY = "index.json";

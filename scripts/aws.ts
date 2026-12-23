@@ -12,7 +12,7 @@
 
 import "@aws-sdk/signature-v4a";
 
-import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
+import { CloudFrontClient, CreateInvalidationCommand, waitUntilInvalidationCompleted } from "@aws-sdk/client-cloudfront";
 import { CloudFrontKeyValueStoreClient } from "@aws-sdk/client-cloudfront-keyvaluestore";
 import { S3Client, S3ServiceException } from "@aws-sdk/client-s3";
 
@@ -31,14 +31,29 @@ export function keyStoreClient(): CloudFrontKeyValueStoreClient {
   return new CloudFrontKeyValueStoreClient({ region: requireEnv("AWS_DEFAULT_REGION") });
 }
 
-/** Clear every path from the cache of a CloudFront distribution. */
-export async function invalidateAll(client: CloudFrontClient, distribution: string): Promise<void> {
-  await client.send(
+/** Longest wait for a clear, in seconds: the 30 checks 20 seconds apart of `aws cloudfront wait invalidation-completed`. */
+const INVALIDATION_WAIT = 600;
+
+/** Clear paths from the cache of a CloudFront distribution, and wait until every edge has dropped them. */
+export async function invalidate(client: CloudFrontClient, distribution: string, paths: readonly string[]): Promise<void> {
+  const id = await startInvalidation(client, distribution, paths);
+  console.error(`waiting for the clear ${id} of ${paths.length} paths`);
+  await waitUntilInvalidationCompleted({ client, maxWaitTime: INVALIDATION_WAIT }, { DistributionId: distribution, Id: id });
+}
+
+/** Start a clear of paths from the cache of a CloudFront distribution, and return its id. */
+export async function startInvalidation(client: CloudFrontClient, distribution: string, paths: readonly string[]): Promise<string> {
+  const created = await client.send(
     new CreateInvalidationCommand({
       DistributionId: distribution,
-      InvalidationBatch: { CallerReference: `deploy-${crypto.randomUUID()}`, Paths: { Quantity: 1, Items: ["/*"] } },
+      InvalidationBatch: { CallerReference: `deploy-${crypto.randomUUID()}`, Paths: { Quantity: paths.length, Items: [...paths] } },
     }),
   );
+  const id = created.Invalidation?.Id;
+  if (id === undefined) {
+    throw new Error(`CreateInvalidation of ${distribution} returned no Id`);
+  }
+  return id;
 }
 
 /** Tell whether an S3 request failed with 404 Not Found. */
