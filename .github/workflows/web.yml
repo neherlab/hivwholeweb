@@ -5,8 +5,8 @@ name: "Web app"
 #
 # - Pushes to master build the production site (just build-dist, with the
 #   analytics domain) and upload it to https://hiv.neherlab.org with
-#   just publish-site, which also syncs the page key store and clears the cache
-#   of the page host. The job assumes the AWS role of the repository variable
+#   just publish-site, which clears the cache of the page host and waits for the
+#   clear. The job assumes the deploy role of the repository secret
 #   HIVWHOLEWEB_SITE_AWS_ROLE_ARN through GitHub OIDC; it uses no stored keys.
 # - Every other ref builds a preview (just build-dist --preview) and uploads it
 #   with .github/scripts/publish-previews to one preview site per commit, per
@@ -91,19 +91,12 @@ jobs:
     env:
       HIVWHOLEWEB_DATA_URL: "${{ vars.HIVWHOLEWEB_DATA_URL }}"
       HIVWHOLEWEB_PLAUSIBLE_DOMAIN: "${{ vars.HIVWHOLEWEB_PLAUSIBLE_DOMAIN }}"
-      HIVWHOLEWEB_SITE_AWS_ROLE_ARN: "${{ vars.HIVWHOLEWEB_SITE_AWS_ROLE_ARN }}"
-      HIVWHOLEWEB_SITE_AWS_S3_BUCKET: "${{ vars.HIVWHOLEWEB_SITE_AWS_S3_BUCKET }}"
-      HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID: "${{ vars.HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID }}"
-      HIVWHOLEWEB_SITE_AWS_KVS_ARN: "${{ vars.HIVWHOLEWEB_SITE_AWS_KVS_ARN }}"
-      HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION: "${{ vars.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
 
     steps:
       - name: "Check the settings"
         run: |
           missing=()
-          for name in HIVWHOLEWEB_DATA_URL HIVWHOLEWEB_PLAUSIBLE_DOMAIN HIVWHOLEWEB_SITE_AWS_ROLE_ARN \
-            HIVWHOLEWEB_SITE_AWS_S3_BUCKET HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID \
-            HIVWHOLEWEB_SITE_AWS_KVS_ARN HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION; do
+          for name in HIVWHOLEWEB_DATA_URL HIVWHOLEWEB_PLAUSIBLE_DOMAIN; do
             if [[ -z "${!name}" ]]; then
               missing+=("${name}")
             fi
@@ -115,15 +108,39 @@ jobs:
 
       - name: "Check out"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      # A production build without --preview, so robots.txt lets search engines index the pages.
       - name: "Build"
         run: dev/dev just build-dist
 
+      # A rerun of an older run, or a run that a newer push overtook, uploads nothing, so it never replaces a newer build.
+      - name: "Check that the commit is the head of master"
+        id: "head"
+        run: |
+          head="$(git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${GITHUB_REF}" |
+            awk -F '\t' -v ref="${GITHUB_REF}" '$2 == ref { print $1 }')"
+          if [[ "${head}" == "${GITHUB_SHA}" ]]; then
+            echo "current=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "::notice::${GITHUB_REF_NAME} is at ${head}, not at ${GITHUB_SHA}: no upload"
+          fi
+
       - name: "Get AWS credentials"
+        if: steps.head.outputs.current == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: "${{ vars.HIVWHOLEWEB_SITE_AWS_ROLE_ARN }}"
-          aws-region: "${{ vars.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
+          role-to-assume: "${{ secrets.HIVWHOLEWEB_SITE_AWS_ROLE_ARN }}"
+          role-session-name: "hivwholeweb-${{ github.run_id }}-${{ github.run_attempt }}"
+          aws-region: "${{ secrets.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
+          mask-aws-account-id: true
 
       - name: "Deploy"
+        if: steps.head.outputs.current == 'true'
+        env:
+          HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION: "${{ secrets.HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION }}"
+          HIVWHOLEWEB_SITE_AWS_S3_BUCKET: "${{ secrets.HIVWHOLEWEB_SITE_AWS_S3_BUCKET }}"
+          HIVWHOLEWEB_SITE_AWS_S3_FOLDER: "hiv.neherlab.org/"
+          HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID: "${{ secrets.HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID }}"
         run: dev/dev just publish-site
