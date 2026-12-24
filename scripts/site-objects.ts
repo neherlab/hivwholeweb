@@ -1,5 +1,5 @@
-// Objects of the page hosts: the URL of each file of a build, its key on the
-// preview host, its cache headers, and the page key set of the edge key store.
+// Objects of the page hosts: the URL of each file of a build, its cache headers,
+// and the page key set of the local page host (server/handler.ts).
 
 /** Versioned static folder of a build (scripts/static-version.ts). */
 export const STATIC_FOLDER = /^static-[0-9a-f]{12}\//u;
@@ -16,13 +16,7 @@ const STORE_KEY = /^\/[A-Za-z0-9._/~-]*$/u;
 // Largest key of a CloudFront key store, in bytes.
 const MAX_STORE_KEY = 512;
 
-/**
- * Key of a file of a build on the shared preview host, which serves the object
- * `index` for `/` and every other path as the object of the same key:
- * `index.html` is stored as `index`, a page `<dir>/index.html` as `<dir>/`
- * (the URL `/<dir>/` of the site's links), `404.html` as `404`, and every other
- * file at its path. The production host stores each file under its path.
- */
+/** Key of a file of a build in the page key set: `index` for `index.html`, `<dir>/` for `<dir>/index.html`, else its path without `.html`. */
 export function objectKey(file: string): string {
   if (file === "index.html") {
     return "index";

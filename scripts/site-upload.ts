@@ -4,15 +4,27 @@
 
 import { join } from "node:path";
 
-import { CopyObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 
 import { contentType } from "../server/content-types.ts";
-import { copySource } from "./aws.ts";
+import { requireEnv } from "./aws.ts";
 import { mapLimited } from "./concurrency.ts";
 import { siteCacheControl } from "./site-objects.ts";
 
-/** Requests at once of an upload or a copy of a build. */
+/** Requests at once of an upload of a build. */
 export const JOBS = 64;
+
+// A folder of a site bucket: one or more segments of a host name, each with a trailing slash.
+const FOLDER = /^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\/)+$/u;
+
+/** Return AWS_S3_FOLDER, the folder of the host in its bucket, such as `hiv.neherlab.org/`; fail on any other form. */
+export function hostFolder(): string {
+  const folder = requireEnv("AWS_S3_FOLDER");
+  if (!FOLDER.test(folder)) {
+    throw new Error(`AWS_S3_FOLDER is the folder of the host with a trailing slash, such as hiv.neherlab.org/, not ${folder}`);
+  }
+  return folder;
+}
 
 /** Return the files of a build, sorted; fail when the directory holds no build. */
 export async function buildFiles(dist: string): Promise<string[]> {
@@ -55,29 +67,6 @@ export async function uploadBuild(options: {
           ContentType: contentType(file),
           CacheControl: siteCacheControl(file),
         }),
-      );
-    });
-  }
-}
-
-/**
- * Copy the objects of a build inside a bucket, from `<from><key(file)>` to
- * `<to><key(file)>`, with their content type and cache headers, static files
- * before pages.
- */
-export async function copyBuild(options: {
-  client: S3Client;
-  files: readonly string[];
-  bucket: string;
-  from: string;
-  to: string;
-  key: (file: string) => string;
-}): Promise<void> {
-  const { client, files, bucket, from, to, key } = options;
-  for (const step of uploadSteps(files)) {
-    await mapLimited(step, JOBS, async (file) => {
-      await client.send(
-        new CopyObjectCommand({ Bucket: bucket, Key: `${to}${key(file)}`, CopySource: copySource(bucket, `${from}${key(file)}`), MetadataDirective: "COPY" }),
       );
     });
   }

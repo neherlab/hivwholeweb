@@ -1,37 +1,17 @@
-// Upload dist/ to sites of the preview host, then clear the cache of the host.
-//
-// Usage: bun scripts/publish-preview.ts [--dist <dir>] <site>...
-//
-// Each site is a folder of the preview bucket, and the CloudFront distribution in
-// front of it serves the folder at https://<site>.<PREVIEWS_NEHERLAB_CLICK_DOMAIN>.
-// The host serves the object `index` for `/` and every other path as the object
-// of the same key, so each file goes to `<site>/<objectKey(file)>`
-// (scripts/site-objects.ts). A site name is lowercased,
-// every character other than a-z, 0-9, and `-` becomes `-`, and the name is cut
-// to the 63 characters of a DNS label.
-//
-// The build is uploaded once, to the first site, with the cache headers of the
-// page host (scripts/site-upload.ts), static files before pages. The other
-// sites get copies of its objects inside the bucket, in the same order. Files
-// of an earlier upload that this build lacks stay, so open pages of the
-// earlier version keep working. The preview host has no key store; the upload
-// clears the cache of its distribution.
-//
-// Prints the URL of each site, one per line, in the order of the arguments.
+// Upload dist/ to sites of the preview host, each into its own folder, then clear only those sites and wait.
+// Usage: bun scripts/publish-preview.ts [--dist <dir>] <site>...; prints the URL of each site.
 //
 // Environment:
-//   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   Credentials that may write the bucket and clear the cache
-//   AWS_DEFAULT_REGION                         Region of the bucket
-//   AWS_S3_BUCKET                              Bucket of the sites
-//   AWS_CLOUDFRONT_DISTRIBUTION_ID             Distribution in front of the bucket
-//   PREVIEWS_NEHERLAB_CLICK_DOMAIN             Domain of the preview host, such as previews.neherlab.click
+//   AWS_S3_BUCKET                    Bucket of the preview host
+//   AWS_S3_FOLDER                    Folder of the preview host, such as previews.hiv.neherlab.org/
+//   AWS_CLOUDFRONT_DISTRIBUTION_ID   Distribution of the preview host
+//   AWS_DEFAULT_REGION               Region of the bucket
 
 import { join, resolve } from "node:path";
 
-import { cloudFrontClient, requireEnv, s3Client, startInvalidation } from "./aws.ts";
+import { cloudFrontClient, invalidate, requireEnv, s3Client } from "./aws.ts";
 import { siteName } from "./preview-sites.ts";
-import { objectKey } from "./site-objects.ts";
-import { JOBS, buildFiles, copyBuild, uploadBuild } from "./site-upload.ts";
+import { JOBS, buildFiles, hostFolder, uploadBuild } from "./site-upload.ts";
 
 const args = Bun.argv.slice(2);
 
@@ -46,29 +26,34 @@ if (names.length === 0) {
   process.exit(2);
 }
 
+const sites = names.map(siteName);
+
+const empty = names.filter((_, index) => sites[index] === "");
+
+if (empty.length > 0) {
+  console.error(`site names without a letter or digit: ${empty.join(", ")}`);
+  process.exit(2);
+}
+
 const bucket = requireEnv("AWS_S3_BUCKET");
 
+const folder = hostFolder();
+
 const distribution = requireEnv("AWS_CLOUDFRONT_DISTRIBUTION_ID");
-
-const domain = requireEnv("PREVIEWS_NEHERLAB_CLICK_DOMAIN");
-
-const sites = names.map(siteName);
 
 const s3 = s3Client(JOBS);
 
 const files = await buildFiles(DIST);
 
-const [first = "", ...others] = sites;
-
-console.error(`uploading ${files.length} files to ${first}`);
-await uploadBuild({ client: s3, dist: DIST, files, bucket, prefix: `${first}/`, key: objectKey });
-
-for (const site of others) {
-  console.error(`copying ${first} to ${site}`);
-  await copyBuild({ client: s3, files, bucket, from: `${first}/`, to: `${site}/`, key: objectKey });
+for (const site of sites) {
+  console.error(`uploading ${files.length} files to s3://${bucket}/${folder}${site}/`);
+  await uploadBuild({ client: s3, dist: DIST, files, bucket, prefix: `${folder}${site}/`, key: (file) => file });
 }
 
-// The key of the shared preview host may start a clear, but not read its state.
-await startInvalidation(cloudFrontClient(), distribution, ["/*"]);
+await invalidate(
+  cloudFrontClient(),
+  distribution,
+  sites.map((site) => `/${site}/*`),
+);
 
-console.log(sites.map((site) => `https://${site}.${domain}`).join("\n"));
+console.log(sites.map((site) => `https://${site}.${folder.slice(0, -1)}`).join("\n"));

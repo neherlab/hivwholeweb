@@ -7,10 +7,9 @@ set dotenv-load
 
 dev := if env("DEV_CONTAINER", "") == "1" { "" } else { "dev/dev" }
 
-# The upload scripts read the AWS settings of one target under the standard AWS
-# names; these maps take them from the prefixed names of .env.example and of the
-# organization secrets.
-preview_env := 'AWS_ACCESS_KEY_ID="${PREVIEWS_NEHERLAB_CLICK_AWS_ACCESS_KEY_ID:-${AWS_ACCESS_KEY_ID:-}}" AWS_SECRET_ACCESS_KEY="${PREVIEWS_NEHERLAB_CLICK_AWS_SECRET_ACCESS_KEY:-${AWS_SECRET_ACCESS_KEY:-}}" AWS_DEFAULT_REGION="${PREVIEWS_NEHERLAB_CLICK_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${PREVIEWS_NEHERLAB_CLICK_AWS_S3_BUCKET:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${PREVIEWS_NEHERLAB_CLICK_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}"'
+# The upload scripts read the AWS settings of one target under the standard AWS names;
+# these maps take them from the prefixed names of .env.example and of the repository secrets.
+preview_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_PREVIEWS_AWS_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_PREVIEWS_AWS_S3_BUCKET:?}" AWS_S3_FOLDER="${HIVWHOLEWEB_PREVIEWS_AWS_S3_FOLDER:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_PREVIEWS_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}"'
 site_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_SITE_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_SITE_AWS_S3_BUCKET:?}" AWS_S3_FOLDER="${HIVWHOLEWEB_SITE_AWS_S3_FOLDER:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_SITE_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}"'
 data_env := 'AWS_DEFAULT_REGION="${HIVWHOLEWEB_DATA_AWS_DEFAULT_REGION:?}" AWS_S3_BUCKET="${HIVWHOLEWEB_DATA_AWS_S3_BUCKET:?}" AWS_S3_SOURCE_BUCKET="${HIVWHOLEWEB_DATA_AWS_S3_SOURCE_BUCKET:?}" AWS_CLOUDFRONT_DISTRIBUTION_ID="${HIVWHOLEWEB_DATA_AWS_CLOUDFRONT_DISTRIBUTION_ID:?}" AWS_CLOUDFRONT_KVS_ARN="${HIVWHOLEWEB_DATA_AWS_KVS_ARN:?}"'
 
@@ -69,7 +68,7 @@ build-dist *args:
 publish-site: deps
     {{site_env}} {{dev}} bun scripts/publish-site.ts
 
-# Upload dist/ to preview sites (container); see scripts/publish-preview.ts
+# Upload dist/ to sites of the preview host and clear only those sites (container); see scripts/publish-preview.ts
 publish-preview +sites: deps
     {{preview_env}} {{dev}} bun scripts/publish-preview.ts {{sites}}
 

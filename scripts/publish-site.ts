@@ -4,7 +4,7 @@
 import { join, resolve } from "node:path";
 
 import { cloudFrontClient, invalidate, requireEnv, s3Client } from "./aws.ts";
-import { JOBS, buildFiles, uploadBuild, uploadSteps } from "./site-upload.ts";
+import { JOBS, buildFiles, hostFolder, uploadBuild, uploadSteps } from "./site-upload.ts";
 
 const args = Bun.argv.slice(2);
 
@@ -14,14 +14,9 @@ const DIST = resolve(distIndex === -1 ? join(import.meta.dir, "..", "dist") : (a
 
 const bucket = requireEnv("AWS_S3_BUCKET");
 
-const folder = requireEnv("AWS_S3_FOLDER");
+const folder = hostFolder();
 
 const distribution = requireEnv("AWS_CLOUDFRONT_DISTRIBUTION_ID");
-
-if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\/$/.test(folder)) {
-  console.error(`AWS_S3_FOLDER is the folder of the host with a trailing slash, such as hiv.neherlab.org/, not ${folder}`);
-  process.exit(1);
-}
 
 const s3 = s3Client(JOBS);
 
