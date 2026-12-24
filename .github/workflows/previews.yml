@@ -1,0 +1,115 @@
+name: "Previews"
+
+# Deploys commit-<sha> and branch-<branch> for each push to another branch than master, and pr-<number> for each
+# pull request, such as https://pr-5.previews.hiv.neherlab.org; forks and Dependabot build without a deploy.
+
+on:
+  push:
+    branches-ignore:
+      - "master"
+  pull_request:
+
+permissions: {}
+
+# One preview deploy per branch or pull request at a time; a running deploy always finishes.
+concurrency:
+  group: "previews-${{ github.ref }}"
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: "bash -euo pipefail {0}"
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  previews:
+    name: "Build and deploy the previews"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 30
+    permissions:
+      contents: "read"
+      id-token: "write"
+      pull-requests: "write"
+
+    steps:
+      - name: "Choose the sites"
+        id: "plan"
+        env:
+          EVENT: "${{ github.event_name }}"
+          ACTOR: "${{ github.actor }}"
+          HEAD_REPOSITORY: "${{ github.event.pull_request.head.repo.full_name }}"
+          NUMBER: "${{ github.event.pull_request.number }}"
+          PR_HEAD: "${{ github.event.pull_request.head.sha }}"
+        run: |
+          deploy=true
+          if [[ "${ACTOR}" == "dependabot[bot]" ]]; then
+            deploy=false
+          fi
+          if [[ "${EVENT}" == "pull_request" ]]; then
+            if [[ "${HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" ]]; then
+              deploy=false
+            fi
+            {
+              echo "sites=pr-${NUMBER}"
+              echo "commit=${PR_HEAD}"
+              echo "ref=refs/pull/${NUMBER}/head"
+            } >>"${GITHUB_OUTPUT}"
+          else
+            {
+              echo "sites=commit-${GITHUB_SHA::7} branch-${GITHUB_REF_NAME}"
+              echo "commit=${GITHUB_SHA}"
+              echo "ref=${GITHUB_REF}"
+            } >>"${GITHUB_OUTPUT}"
+          fi
+          echo "deploy=${deploy}" >>"${GITHUB_OUTPUT}"
+
+      - name: "Check out"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: "${{ steps.plan.outputs.commit }}"
+          persist-credentials: false
+
+      - name: "Build the preview"
+        env:
+          HIVWHOLEWEB_DATA_URL: "${{ vars.HIVWHOLEWEB_DATA_URL }}"
+        run: dev/dev just build-dist --preview
+
+      # A rerun of an older run, or a run that a newer push overtook, uploads nothing, so it never replaces a newer build.
+      - name: "Check that the commit is the head"
+        id: "head"
+        if: steps.plan.outputs.deploy == 'true'
+        env:
+          REF: "${{ steps.plan.outputs.ref }}"
+          COMMIT: "${{ steps.plan.outputs.commit }}"
+        run: |
+          head="$(git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${REF}" |
+            awk -F '\t' -v ref="${REF}" '$2 == ref { print $1 }')"
+          if [[ "${head}" == "${COMMIT}" ]]; then
+            echo "current=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "::notice::${REF} is at ${head}, not at ${COMMIT}: no upload"
+          fi
+
+      - name: "Get AWS credentials"
+        if: steps.head.outputs.current == 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: "${{ secrets.HIVWHOLEWEB_PREVIEWS_AWS_ROLE_ARN }}"
+          role-session-name: "hivwholeweb-previews-${{ github.run_id }}-${{ github.run_attempt }}"
+          aws-region: "${{ secrets.HIVWHOLEWEB_PREVIEWS_AWS_REGION }}"
+          mask-aws-account-id: true
+
+      - name: "Deploy the previews"
+        if: steps.head.outputs.current == 'true'
+        env:
+          HIVWHOLEWEB_PREVIEWS_AWS_REGION: "${{ secrets.HIVWHOLEWEB_PREVIEWS_AWS_REGION }}"
+          HIVWHOLEWEB_PREVIEWS_AWS_S3_BUCKET: "${{ secrets.HIVWHOLEWEB_PREVIEWS_AWS_S3_BUCKET }}"
+          HIVWHOLEWEB_PREVIEWS_AWS_S3_FOLDER: "previews.hiv.neherlab.org/"
+          HIVWHOLEWEB_PREVIEWS_AWS_CLOUDFRONT_DISTRIBUTION_ID: "${{ secrets.HIVWHOLEWEB_PREVIEWS_AWS_CLOUDFRONT_DISTRIBUTION_ID }}"
+          SITES: "${{ steps.plan.outputs.sites }}"
+          COMMIT: "${{ steps.plan.outputs.commit }}"
+          PR_NUMBER: "${{ github.event.pull_request.number }}"
+          GH_TOKEN: "${{ github.token }}"
+        run: .github/scripts/publish-previews

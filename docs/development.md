@@ -29,7 +29,7 @@ The website is a static site: pages, scripts, and data files, with no server cod
 - `just typecheck`, `just lint`: the typecheck, and the lint: oxlint and a format check of that code, then actionlint and shellcheck of the workflow and its script
 - `just build-dist [--preview]`: write `dist/` ([Build](#build))
 - `just data-pull [--files]`: fill `web-data/`, and with `--files` also `.cache/data-files/` with the download files, from the archives of the data host
-- `just publish-site`, `just publish-preview <site>...`: upload `dist/` to the production page host or to preview sites ([Page host](hosting.md#page-host))
+- `just publish-site`, `just publish-preview <site>...`: upload `dist/` to the production page host or to preview sites ([Page host](hosting.md#page-host), [Deployment from CI](hosting.md#deployment-from-ci))
 - `just data-archives`, `just data-manifest`, `just data-verify`, `just data-deploy`: build the data archives, write the manifest, and check and fill the data host ([Data host](hosting.md#data-host))
 
 All checks run only locally and only when called ([Deployment from CI](hosting.md#deployment-from-ci)). No recipe downloads or uploads data on its own: only `just data-pull`, `just data-deploy`, and `just data-verify` reach the data host, and only when called.
